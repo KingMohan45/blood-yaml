@@ -1,0 +1,116 @@
+fn walk_node(doc: yaml.Doc, src: [u8], id: yaml.NodeId, mut acc: u64) {
+    let k: yaml.NodeKind = doc.kind(id)
+    match k {
+        .Scalar => {
+            let bs: [u8] = doc.as_bytes_with(src, id)
+            acc += bs.len
+            if bs.len > 0 {
+                acc += bs[0].to_u64()
+            }
+        }
+        .Alias => {
+            acc += 1
+        }
+        .Map | .Seq | .Doc => {
+            let cur: Option<yaml.NodeId> = doc.first_child(id)
+            while cur is .Some(cid) {
+                walk_node(doc, src, cid, mut acc)
+                cur = doc.next_child(id, cid)
+            }
+        }
+    }
+}
+
+fn bench_file(name: str, path: str, iters: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, yaml.Error } {
+    let data: Vec<u8> = std.sys.Fs.read(path)?
+    let bs: [u8] = data.view_of()
+    let nbytes: u64 = bs.len
+    let scratch: yaml.ParseScratch = yaml.ParseScratch.new()
+    let doc: yaml.Doc = yaml.Doc.new()
+
+    // Warmup
+    yaml.Doc.parse_bytes_view_into(bs, mut scratch, mut doc)?
+    let nodes: u64 = doc.node_count()
+
+    // 1. parse_bytes_view_into (reusing scratch + doc)
+    let best_view_ns: u64 = std.u64.MAX
+    let sum_view_ns: u64 = 0
+    for _ in 0..iters {
+        let t: std.time.Timer = std.time.Timer.start()
+        yaml.Doc.parse_bytes_view_into(bs, mut scratch, mut doc)?
+        let ns: u64 = t.elapsed_ns()
+        if ns < best_view_ns { best_view_ns = ns }
+        sum_view_ns += ns
+    }
+
+    // 2. parse_bytes_view_into + walk all nodes
+    let best_walk_ns: u64 = std.u64.MAX
+    let acc: u64 = 0
+    for _ in 0..iters {
+        let t: std.time.Timer = std.time.Timer.start()
+        yaml.Doc.parse_bytes_view_into(bs, mut scratch, mut doc)?
+        if doc.root_id() is .Some(rid) {
+            walk_node(doc, bs, rid, mut acc)
+        }
+        let ns: u64 = t.elapsed_ns()
+        if ns < best_walk_ns { best_walk_ns = ns }
+    }
+
+    // 3. parse_bytes_into (copies source into doc)
+    let best_owned_ns: u64 = std.u64.MAX
+    for _ in 0..iters {
+        let t: std.time.Timer = std.time.Timer.start()
+        yaml.Doc.parse_bytes_into(bs, mut scratch, mut doc)?
+        let ns: u64 = t.elapsed_ns()
+        if ns < best_owned_ns { best_owned_ns = ns }
+    }
+
+    // 4. emit_with_src (3 iters for large files)
+    let emit_iters: u64 = if iters > 5 { 5 } else { iters }
+    yaml.Doc.parse_bytes_view_into(bs, mut scratch, mut doc)?
+    let emit_opts: yaml.EmitOptions = yaml.EmitOptions.default()
+    let best_emit_ns: u64 = std.u64.MAX
+    let emit_len: u64 = 0
+    for _ in 0..emit_iters {
+        let t: std.time.Timer = std.time.Timer.start()
+        let out: str = yaml.emit_with_src(doc, bs, emit_opts)
+        let ns: u64 = t.elapsed_ns()
+        emit_len = out.len()
+        if ns < best_emit_ns { best_emit_ns = ns }
+    }
+
+    let mb_view: f64 = (nbytes.to_f64() / 1_048_576.0) / (best_view_ns.to_f64() / 1_000_000_000.0)
+    let mb_walk: f64 = (nbytes.to_f64() / 1_048_576.0) / (best_walk_ns.to_f64() / 1_000_000_000.0)
+    let mb_owned: f64 = (nbytes.to_f64() / 1_048_576.0) / (best_owned_ns.to_f64() / 1_000_000_000.0)
+    let mb_emit: f64 = (nbytes.to_f64() / 1_048_576.0) / (best_emit_ns.to_f64() / 1_000_000_000.0)
+    let ms_view: f64 = best_view_ns.to_f64() / 1_000_000.0
+    let ms_walk: f64 = best_walk_ns.to_f64() / 1_000_000.0
+    let ms_owned: f64 = best_owned_ns.to_f64() / 1_000_000.0
+    let ms_emit: f64 = best_emit_ns.to_f64() / 1_000_000.0
+
+    let line: str = "${name} | bytes=${nbytes} nodes=${nodes} | view=${ms_view}ms (${mb_view} MB/s) | view+walk=${ms_walk}ms (${mb_walk} MB/s) | owned=${ms_owned}ms (${mb_owned} MB/s) | emit=${ms_emit}ms (${mb_emit} MB/s, out=${emit_len}B) | chk=${acc}\n"
+    let lb: [u8] = line
+    std.sys.Stdio.write_out(lb)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            bench_file("small_gha.yaml", "../bench/data/small_gha.yaml", 200)?
+            bench_file("medium_k8s.yaml", "../bench/data/medium_k8s.yaml", 40)?
+            bench_file("medium_scalars.yaml", "../bench/data/medium_scalars.yaml", 40)?
+            bench_file("large_openapi.yaml", "../bench/data/large_openapi.yaml", 10)?
+            bench_file("large_k8s.yaml", "../bench/data/large_k8s.yaml", 10)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("io error")
+                return 1
+            }
+            yaml.Error { msg, line, col, .. } => {
+                std.sys.Stdio.eprintln("yaml error at ${line}:${col}: ${msg}")
+                return 2
+            }
+        }
+    }
+    0
+}

@@ -1,0 +1,22 @@
+include lib.blood
+include package.blood
+include package.lock
+include setup.py
+include pyproject.toml
+include LICENSE
+include THIRD_PARTY_NOTICES.md
+include README.md
+include BENCHMARK.md
+include csrc/*.c
+include blood_yaml/*
+include tests/*.py
+
+prune .blood
+prune .venv
+prune build
+prune dist
+prune bench/data
+prune bench_native
+prune .github
+
+global-exclude *.so *.a *.o *.pyc __pycache__ .DS_Store AGENTS.md

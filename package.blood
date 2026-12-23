@@ -1,0 +1,11 @@
+Package {
+    name: "blood_yaml"
+    version: "0.1.0"
+    deps: [Dep { name: "yaml", source: .Blood }]
+    ffi: Ffi {
+        symbols: [
+            "by_*",
+            "blood_yaml_*",
+        ]
+    }
+}

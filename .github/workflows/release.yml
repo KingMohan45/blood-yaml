@@ -1,0 +1,144 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build-wheels:
+    name: Wheel (${{ matrix.os }} / py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Linux build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld patchelf pkg-config
+
+      - name: Install Blood v0.0.19
+        run: |
+          set -eu
+          ver=0.0.19
+          platform="$(uname -sm)"
+          case "$platform" in
+            "Darwin arm64") host=macos-arm64 ;;
+            "Linux x86_64") host=linux-x86_64 ;;
+            "Linux aarch64") host=linux-arm64 ;;
+            *) echo "Unsupported platform: $platform" >&2; exit 1 ;;
+          esac
+          archive="blood-${ver}-${host}.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "${base}/${archive}" -o "${tmp}/${archive}"
+          curl -fsSL "${base}/SHA256SUMS.txt" -o "${tmp}/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  ${archive}\$" SHA256SUMS.txt > archive.sha256 && (sha256sum -c archive.sha256 2>/dev/null || shasum -a 256 -c archive.sha256))
+          mkdir -p "$HOME/.blood/toolchains/v${ver}" "$HOME/.blood/bin"
+          tar -xzf "${tmp}/${archive}" -C "$HOME/.blood/toolchains/v${ver}"
+          ln -sfn "$HOME/.blood/toolchains/v${ver}/blood" "$HOME/.blood/bin/blood"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Build wheel
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then export BLOOD_CPU=generic; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then export MACOSX_DEPLOYMENT_TARGET=15.0; fi
+          python -m pip install --upgrade pip build wheel setuptools
+          python -m build --wheel --outdir wheelhouse --no-isolation
+
+      - name: Repair Linux wheel for manylinux
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install auditwheel
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) plat="manylinux_2_28_x86_64" ;;
+            aarch64) plat="manylinux_2_28_aarch64" ;;
+            *) echo "Unsupported arch: $arch" >&2; exit 1 ;;
+          esac
+          auditwheel repair --plat "$plat" wheelhouse/*.whl -w dist/
+
+      - name: Stage macOS wheel
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          cp wheelhouse/*.whl dist/
+
+      - name: Smoke test built wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke-venv"
+          "$RUNNER_TEMP/smoke-venv/bin/pip" install --upgrade pip
+          "$RUNNER_TEMP/smoke-venv/bin/pip" install dist/*.whl pyyaml ruamel.yaml
+          python bench/generate_data.py
+          (cd "$RUNNER_TEMP" && "$RUNNER_TEMP/smoke-venv/bin/python" "$GITHUB_WORKSPACE/tests/test_blood_yaml.py")
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: dist/*.whl
+
+  build-sdist:
+    name: Source distribution
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --sdist --outdir dist
+
+      - name: Upload sdist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  publish:
+    name: Publish to PyPI and GitHub Releases
+    needs: [build-wheels, build-sdist]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+    environment: pypi
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to PyPI (Trusted Publishing)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

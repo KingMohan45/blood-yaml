@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blood-yaml"
+version = "0.1.0"
+description = "Blazing-fast YAML 1.2.2 parser and serializer for Python, powered by Blood"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Mohan Kumar R", email = "ragamsettymohankumar@gmail.com" }]
+requires-python = ">=3.10"
+keywords = ["yaml", "parser", "serializer", "blood", "fast", "yaml-1.2"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Text Processing :: Markup",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/KingMohan45/blood-yaml"
+Repository = "https://github.com/KingMohan45/blood-yaml"
+Issues = "https://github.com/KingMohan45/blood-yaml/issues"
+Benchmarks = "https://github.com/KingMohan45/blood-yaml/blob/main/BENCHMARK.md"
+
+[tool.setuptools]
+packages = ["blood_yaml"]
+
+[tool.setuptools.package-data]
+blood_yaml = ["__init__.pyi", "py.typed"]

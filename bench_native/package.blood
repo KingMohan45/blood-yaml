@@ -1,0 +1,5 @@
+Package {
+    name: "bench_native"
+    version: "0.1.0"
+    deps: [Dep { name: "yaml", source: .Blood }]
+}
