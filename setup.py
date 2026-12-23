@@ -51,13 +51,14 @@ def build_blood_staticlib() -> None:
     if (ROOT / "package.lock").is_file():
         subprocess.run([blood, "pkg", "fetch"], cwd=ROOT, env=env, check=True)
     subprocess.run([blood, "load", "."], cwd=ROOT, env=env, check=True)
+    lto = os.environ.get("BLOOD_LTO") or ("thin" if sys.platform == "darwin" else "off")
     subprocess.run(
         [
             blood,
             "build",
             "blood_yaml",
             "--release",
-            "--lto=thin",
+            f"--lto={lto}",
             "--emit",
             "staticlib",
             "--emit-header",
