@@ -48,6 +48,8 @@ def build_blood_staticlib() -> None:
     else:
         env.pop("BLOOD_CPU", None)
 
+    if (ROOT / "package.lock").is_file():
+        subprocess.run([blood, "pkg", "fetch"], cwd=ROOT, env=env, check=True)
     subprocess.run([blood, "load", "."], cwd=ROOT, env=env, check=True)
     subprocess.run(
         [

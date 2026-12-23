@@ -56,8 +56,14 @@ jobs:
       - name: Build wheel
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then export BLOOD_CPU=generic; fi
-          python -m pip install --upgrade pip build
+          python -m pip install --upgrade pip build setuptools wheel
           python -m build --wheel --no-isolation
+
+      - name: Inspect Linux wheel compatibility
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install auditwheel
+          auditwheel show dist/*.whl || true
 
       - name: Install wheel in fresh venv and run tests
         run: |
